@@ -742,12 +742,28 @@ shelf.addEventListener('scroll',()=>{const sr=shelf.getBoundingClientRect(),c=sr
 /* ---------- process path ---------- */
 const rp=document.getElementById('relayPath'),rs=document.getElementById('relayShadow'),relay=document.getElementById('relay');
 const L=rp.getTotalLength();
-[rp,rs].forEach(p=>{p.style.strokeDasharray=L;p.style.strokeDashoffset=L});
+/* The stroke uses non-scaling-stroke, so dashes are measured in SCREEN pixels while the SVG is
+   stretched (preserveAspectRatio=none). Sample the path, project to screen, and build a table of
+   screen arc length vs Y — the tip then sits exactly on the reading line at any viewport size. */
+[rp,rs].forEach(p=>{p.style.strokeDasharray='100000 100000';p.style.strokeDashoffset=100000});
+const VBW=1000,VBH=1600,PN=600,PTS=[];for(let i=0;i<=PN;i++){const q=rp.getPointAtLength(L*i/PN);PTS.push([q.x,q.y])}
+let LUT=[],SL=1,lutKey='';
+function buildLUT(w,h){const key=Math.round(w)+'x'+Math.round(h);if(key===lutKey)return;lutKey=key;
+  const sx=w/VBW,sy=h/VBH;LUT=[[0,0]];let acc=0,maxY=0;
+  for(let i=1;i<=PN;i++){acc+=Math.hypot((PTS[i][0]-PTS[i-1][0])*sx,(PTS[i][1]-PTS[i-1][1])*sy);maxY=Math.max(maxY,PTS[i][1]*sy);LUT.push([acc,maxY])}
+  SL=acc;[rp,rs].forEach(p=>p.style.strokeDasharray=(SL+40)+' '+(SL+40))}
+function lenAtY(y){if(y<=0)return 0;let lo=0,hi=LUT.length-1;if(y>=LUT[hi][1])return SL;while(lo<hi){const m=(lo+hi)>>1;if(LUT[m][1]<y)lo=m+1;else hi=m}
+  if(lo===0)return 0;const [l0,y0]=LUT[lo-1],[l1,y1]=LUT[lo];return l0+(l1-l0)*((y-y0)/Math.max(1e-6,y1-y0))}
 function updProc(){
-  const r=relay.getBoundingClientRect();
-  const p=Math.min(1,Math.max(0,(innerHeight*.6-r.top)/r.height));
-  [rp,rs].forEach(x=>x.style.strokeDashoffset=L*(1-p));
-  sts.forEach((s,i)=>s.classList.toggle('on',p>=(i+.5)/sts.length-.06));
+  const r=rp.ownerSVGElement.getBoundingClientRect();if(!r.height)return;buildLUT(r.width,r.height);
+  const line=innerHeight*.62,atEnd=innerHeight+scrollY>=document.documentElement.scrollHeight-4;
+  /* Relay rhythm: the tip lingers at each station and sprints between them.
+     Between two station centres the scroll is remapped with an ease-in-out (slope ~3× in the middle). */
+  let y=line-r.top;const cs=sts.map(s=>{const b=s.querySelector('.box').getBoundingClientRect();return b.top+b.height/2-r.top});
+  for(let i=0;i<cs.length-1;i++){const a=cs[i],z=cs[i+1];if(y>a&&y<z){const t=(y-a)/(z-a),P=3,e=t<.5?.5*Math.pow(2*t,P):1-.5*Math.pow(2-2*t,P);y=a+(z-a)*e;break}}
+  const len=atEnd?SL+40:lenAtY(y);
+  [rp,rs].forEach(x=>x.style.strokeDashoffset=SL+40-len);
+  sts.forEach(s=>{const b=s.querySelector('.box').getBoundingClientRect();s.classList.toggle('on',atEnd||b.top+b.height/2<=line+40)});
 }
 
 /* ---------- scroll loop ---------- */
